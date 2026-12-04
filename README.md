@@ -6,7 +6,7 @@
 
 - 初次搬移時，先暫停來源寫入，建立空白私有 schema，撤回 PUBLIC、anon、authenticated、service_role 的 schema 存取權。以擁有該 schema 的連線在伺服器端設定 `TOPIC_RADAR_MIGRATION_URL`，執行 `python migrate_postgres.py data/v2/platform.db`。程式比對九張表所有欄位，校正編號，全部成功才提交。遇到已有的表會回滾。
 - 建立專用的無管理權限登入角色 `topic_radar_app`，由 schema 擁有者執行 `postgres_runtime.sql` 授予資料權限。應用程式連線字串由 `TOPIC_RADAR_DATABASE_URL` 或其 `_FILE` 版本載入。
-- Coolify 使用 `docker-compose.yaml`。設定 `RADAR_DB_NETWORK` 為資料庫私有網路、`SOCIAL_PUBLIC_ORIGIN` 為網站 HTTPS 網址、`RADAR_SECRETS_DIR` 為主機專用目錄。目錄內的 `database_url` 與 `admin_hash` 只供伺服器讀取。設定 radar 服務的 HTTP 目標埠為 3000。DNS 名稱 `coolify-proxy` 必須可從容器解析。排程採臺灣時間。
+- Coolify 使用 `docker-compose.yaml`。設定 `RADAR_DB_NETWORK` 為資料庫私有網路、`SOCIAL_PUBLIC_ORIGIN` 為網站 HTTPS 網址，主機專用目錄為 `/data/topic-radar/secrets`。目錄內的 `database_url` 與 `admin_hash` 只供伺服器讀取。設定 radar 服務的 HTTP 目標埠為 3000。DNS 名稱 `coolify-proxy` 必須可從容器解析。排程採臺灣時間。
 - 完成切換後，只執行雲端排程。舊 SQLite 保留為切換時的快照；在檔案旁建立同名加上 `.migrated` 的標記，可防止本機誤用舊排程。還原前需先停用雲端排程並另外核對切換後的新資料。
 
 ## 本機 SQLite 啟動

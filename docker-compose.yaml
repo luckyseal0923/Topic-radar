@@ -6,16 +6,16 @@ services:
       - "3000"
     environment:
       TZ: Asia/Taipei
-      SOCIAL_PUBLIC_ORIGIN: ${SOCIAL_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      SOCIAL_PUBLIC_ORIGIN: ${SOCIAL_PUBLIC_ORIGIN}
       SOCIAL_PROXY_HOST: coolify-proxy
       SOCIAL_PASSWORD_HASH_FILE: /run/secrets/admin_hash
       TOPIC_RADAR_DATABASE_URL_FILE: /run/secrets/database_url
     volumes:
-      - ${RADAR_SECRETS_DIR:?Set the private host directory}:/run/secrets:ro
+      - /data/topic-radar/secrets:/run/secrets:ro
     networks:
       - default
       - database
 networks:
   database:
     external: true
-    name: ${RADAR_DB_NETWORK:?Set the Supabase private network}
+    name: ${RADAR_DB_NETWORK}
