@@ -1,6 +1,15 @@
 # 議題雷達站 TOPIC RADAR
 
-## 本機啟動
+## Supabase PostgreSQL 版本
+
+議題雷達使用伺服器端 PostgreSQL 連線與專用的 `topic_radar` schema。程式以 `topic_radar_app` 帳號操作，不需要對 Supabase Data API 開放 schema。雲端啟動使用 `serve.py`，只允許一個背景排程器持有 PostgreSQL session advisory lock。請使用資料庫直連或 session pooler。
+
+- 初次搬移時，先暫停來源寫入，建立空白私有 schema，撤回 PUBLIC、anon、authenticated、service_role 的 schema 存取權。以擁有該 schema 的連線在伺服器端設定 `TOPIC_RADAR_MIGRATION_URL`，執行 `python migrate_postgres.py data/v2/platform.db`。程式比對九張表所有欄位，校正編號，全部成功才提交。遇到已有的表會回滾。
+- 建立專用的無管理權限登入角色 `topic_radar_app`，由 schema 擁有者執行 `postgres_runtime.sql` 授予資料權限。應用程式連線字串由 `TOPIC_RADAR_DATABASE_URL` 或其 `_FILE` 版本載入。
+- Coolify 使用 `docker-compose.yaml`。設定 `RADAR_DB_NETWORK` 為資料庫私有網路、`SOCIAL_PUBLIC_ORIGIN` 為網站 HTTPS 網址、`RADAR_SECRETS_DIR` 為主機專用目錄。目錄內的 `database_url` 與 `admin_hash` 只供伺服器讀取。設定 radar 服務的 HTTP 目標埠為 3000。DNS 名稱 `coolify-proxy` 必須可從容器解析。排程採臺灣時間。
+- 完成切換後，只執行雲端排程。舊 SQLite 保留為切換時的快照；在檔案旁建立同名加上 `.migrated` 的標記，可防止本機誤用舊排程。還原前需先停用雲端排程並另外核對切換後的新資料。
+
+## 本機 SQLite 啟動
 在本資料夾 PowerShell 執行 `python -m pip install -r requirements.txt`，再執行 `python app.py`。開啟 http://127.0.0.1:8768 。新版使用獨立的 `data/v2/platform.db`；舊版 8765、8767 使用原本的 `data/platform.db`，請不要在舊版建立 Bot。新版每個資料庫限制一個執行程序，避免重複排程。
 
 設定 OpenAI API key 後建立 Bot，填寫搜尋方向、排除條件，按「立即搜尋」。使用者自行取得並輸入金鑰，不需貼到聊天。伺服器和電腦需持續運行：每日於設定分鐘執行，停機期間不補跑，使用電腦本地時間。

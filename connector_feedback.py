@@ -1,5 +1,6 @@
 """Authenticated polling adapter; not enabled until the connector contract is deployed."""
 import re,requests
+from storage_lock import begin_review_write
 from social_flex_feedback import apply_verified_event
 
 API_ORIGIN='https://linebot-next.wfhai.org'
@@ -19,7 +20,7 @@ def poll_gateway_feedback(connection, credential, destination_hash, *, http=requ
     for event in data['events']:
         try:
             try:
-                connection.execute('BEGIN IMMEDIATE')
+                begin_review_write(connection)
                 result=apply_verified_event(connection,destination_hash,event)
                 connection.commit()
             except Exception:

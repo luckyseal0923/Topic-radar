@@ -1,4 +1,6 @@
 import os, sys, tempfile, unittest, json, hmac, base64, hashlib, datetime
+os.environ.pop('TOPIC_RADAR_DATABASE_URL', None)
+os.environ.pop('TOPIC_RADAR_DATABASE_URL_FILE', None)
 from unittest.mock import patch
 from werkzeug.security import generate_password_hash
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

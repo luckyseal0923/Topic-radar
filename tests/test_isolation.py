@@ -1,4 +1,6 @@
 import os, sys, tempfile, subprocess
+os.environ.pop('TOPIC_RADAR_DATABASE_URL', None)
+os.environ.pop('TOPIC_RADAR_DATABASE_URL_FILE', None)
 from pathlib import Path
 from unittest.mock import patch
 import datetime

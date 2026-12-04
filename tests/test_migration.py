@@ -1,4 +1,6 @@
 import os,sqlite3,tempfile,subprocess,sys
+os.environ.pop('TOPIC_RADAR_DATABASE_URL', None)
+os.environ.pop('TOPIC_RADAR_DATABASE_URL_FILE', None)
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as t:

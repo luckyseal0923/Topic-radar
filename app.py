@@ -1,4 +1,6 @@
 import os, sqlite3, json, threading, time, datetime, re, ipaddress, socket, hmac, hashlib, base64, uuid, secrets, unicodedata
+from storage_lock import begin_review_write
+from pathlib import Path
 from contextlib import closing
 from werkzeug.security import check_password_hash
 from flask import session, redirect, make_response
@@ -14,12 +16,21 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SOCIAL_SESSION_SECRET") or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=65536)
 PUBLIC_ORIGIN=os.environ.get("SOCIAL_PUBLIC_ORIGIN", "").rstrip("/")
-PASSWORD_HASH=os.environ.get("SOCIAL_PASSWORD_HASH", "")
+def server_setting(name):
+    path = os.environ.get(name + '_FILE')
+    return Path(path).read_text(encoding='utf-8').strip() if path else os.environ.get(name, '').strip()
+
+
+PASSWORD_HASH=server_setting("SOCIAL_PASSWORD_HASH")
 if PUBLIC_ORIGIN and (not PUBLIC_ORIGIN.startswith("https://") or not PASSWORD_HASH): raise RuntimeError("手機存取需設定 HTTPS 網址與密碼雜湊")
 app.config["SESSION_COOKIE_SECURE"]=bool(PUBLIC_ORIGIN)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.abspath(os.environ.get('SOCIAL_DB_PATH') or os.path.join(BASE_DIR, 'data', 'v2', 'platform.db'))
-os.makedirs(os.path.dirname(DB), exist_ok=True)
+PG_DSN = server_setting('TOPIC_RADAR_DATABASE_URL')
+if not PG_DSN:
+    if Path(DB + '.migrated').exists():
+        raise RuntimeError('此 SQLite 備份已搬移至 Supabase，請開啟雲端議題雷達站。')
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
 lock = threading.Lock()
 delivery_lock = threading.Lock()
 review_connector_lock = threading.Lock()
@@ -29,35 +40,42 @@ class ClosingConnection(sqlite3.Connection):
         try: return super().__exit__(typ, value, traceback)
         finally: self.close()
 def db():
+    if PG_DSN:
+        from radar_postgres import connect
+        return connect(PG_DSN)
     c = sqlite3.connect(DB, timeout=30, factory=ClosingConnection); c.row_factory = sqlite3.Row; return c
-with db() as c:
-    c.executescript('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-    CREATE TABLE IF NOT EXISTS bots (id INTEGER PRIMARY KEY, name TEXT NOT NULL, direction TEXT NOT NULL, exclusions TEXT, sources TEXT, schedule TEXT, enabled INTEGER DEFAULT 0, token TEXT, recipient TEXT, last_day TEXT);
-    CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, url TEXT NOT NULL, title TEXT, published TEXT, basis TEXT, summary TEXT, status TEXT DEFAULT 'pending', UNIQUE(bot_id,url));
-    CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, bot_id INTEGER, started TEXT, result TEXT, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0);''')
-    cols={r[1] for r in c.execute('PRAGMA table_info(bots)')}
-    if 'review_recipient' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_recipient TEXT")
-    if 'review_webhook' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_webhook TEXT")
-    if 'review_flex_enabled' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_flex_enabled INTEGER NOT NULL DEFAULT 0")
-    if 'review_feedback_key' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_feedback_key TEXT")
-    if 'review_auto' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_auto INTEGER DEFAULT 0")
-    if 'channel_secret' not in cols: c.execute("ALTER TABLE bots ADD COLUMN channel_secret TEXT")
-    if 'youtube_query' not in cols: c.execute("ALTER TABLE bots ADD COLUMN youtube_query TEXT")
-    if 'preference_enabled' not in cols: c.execute("ALTER TABLE bots ADD COLUMN preference_enabled INTEGER NOT NULL DEFAULT 1")
-    if 'preference_notes' not in cols: c.execute("ALTER TABLE bots ADD COLUMN preference_notes TEXT NOT NULL DEFAULT ''")
-    if 'topic_order' not in cols: c.execute("ALTER TABLE bots ADD COLUMN topic_order TEXT NOT NULL DEFAULT '[]'")
-    item_cols={r[1] for r in c.execute('PRAGMA table_info(items)')}
-    if 'tags' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
-    if 'tag_source' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tag_source TEXT NOT NULL DEFAULT ''")
-    if 'source_text' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN source_text TEXT NOT NULL DEFAULT ''")
-    if 'tag_evidence' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tag_evidence TEXT NOT NULL DEFAULT '{}'")
-    run_cols={r[1] for r in c.execute('PRAGMA table_info(runs)')}
-    if 'preference_query' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN preference_query TEXT NOT NULL DEFAULT ''")
-    if 'preference_reason' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN preference_reason TEXT NOT NULL DEFAULT ''")
-    if 'manual_query' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN manual_query TEXT NOT NULL DEFAULT ''")
-    ensure_flex_schema(c)
-    c.execute("CREATE TABLE IF NOT EXISTS review_connector_deliveries (bot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, target_hash TEXT NOT NULL, event_id TEXT NOT NULL, message TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, PRIMARY KEY(bot_id,item_id,target_hash))")
-    c.execute('CREATE TABLE IF NOT EXISTS deliveries (item_id INTEGER NOT NULL, bot_id INTEGER NOT NULL, target TEXT NOT NULL, retry_key TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, detail TEXT, PRIMARY KEY(item_id,bot_id,target))')
+if PG_DSN:
+    with db() as c:
+        c.execute("SELECT id FROM topic_radar.bots LIMIT 0")
+else:
+    with db() as c:
+        c.executescript('''CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS bots (id INTEGER PRIMARY KEY, name TEXT NOT NULL, direction TEXT NOT NULL, exclusions TEXT, sources TEXT, schedule TEXT, enabled INTEGER DEFAULT 0, token TEXT, recipient TEXT, last_day TEXT);
+        CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, url TEXT NOT NULL, title TEXT, published TEXT, basis TEXT, summary TEXT, status TEXT DEFAULT 'pending', UNIQUE(bot_id,url));
+        CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, bot_id INTEGER, started TEXT, result TEXT, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0);''')
+        cols={r[1] for r in c.execute('PRAGMA table_info(bots)')}
+        if 'review_recipient' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_recipient TEXT")
+        if 'review_webhook' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_webhook TEXT")
+        if 'review_flex_enabled' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_flex_enabled INTEGER NOT NULL DEFAULT 0")
+        if 'review_feedback_key' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_feedback_key TEXT")
+        if 'review_auto' not in cols: c.execute("ALTER TABLE bots ADD COLUMN review_auto INTEGER DEFAULT 0")
+        if 'channel_secret' not in cols: c.execute("ALTER TABLE bots ADD COLUMN channel_secret TEXT")
+        if 'youtube_query' not in cols: c.execute("ALTER TABLE bots ADD COLUMN youtube_query TEXT")
+        if 'preference_enabled' not in cols: c.execute("ALTER TABLE bots ADD COLUMN preference_enabled INTEGER NOT NULL DEFAULT 1")
+        if 'preference_notes' not in cols: c.execute("ALTER TABLE bots ADD COLUMN preference_notes TEXT NOT NULL DEFAULT ''")
+        if 'topic_order' not in cols: c.execute("ALTER TABLE bots ADD COLUMN topic_order TEXT NOT NULL DEFAULT '[]'")
+        item_cols={r[1] for r in c.execute('PRAGMA table_info(items)')}
+        if 'tags' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+        if 'tag_source' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tag_source TEXT NOT NULL DEFAULT ''")
+        if 'source_text' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN source_text TEXT NOT NULL DEFAULT ''")
+        if 'tag_evidence' not in item_cols: c.execute("ALTER TABLE items ADD COLUMN tag_evidence TEXT NOT NULL DEFAULT '{}'")
+        run_cols={r[1] for r in c.execute('PRAGMA table_info(runs)')}
+        if 'preference_query' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN preference_query TEXT NOT NULL DEFAULT ''")
+        if 'preference_reason' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN preference_reason TEXT NOT NULL DEFAULT ''")
+        if 'manual_query' not in run_cols: c.execute("ALTER TABLE runs ADD COLUMN manual_query TEXT NOT NULL DEFAULT ''")
+        ensure_flex_schema(c)
+        c.execute("CREATE TABLE IF NOT EXISTS review_connector_deliveries (bot_id INTEGER NOT NULL, item_id INTEGER NOT NULL, target_hash TEXT NOT NULL, event_id TEXT NOT NULL, message TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, PRIMARY KEY(bot_id,item_id,target_hash))")
+        c.execute('CREATE TABLE IF NOT EXISTS deliveries (item_id INTEGER NOT NULL, bot_id INTEGER NOT NULL, target TEXT NOT NULL, retry_key TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, detail TEXT, PRIMARY KEY(item_id,bot_id,target))')
 
 def get_setting(k):
     with db() as c:
@@ -388,7 +406,7 @@ def send_connector_flex(bot_id,item_id):
     if not review_connector_lock.acquire(blocking=False): return False,'有其他審稿訊息傳送中，請稍後重試'
     try:
         with db() as c:
-            c.execute('BEGIN IMMEDIATE')
+            begin_review_write(c)
             bot=c.execute('SELECT * FROM bots WHERE id=?',(bot_id,)).fetchone();item=c.execute('SELECT * FROM items WHERE id=? AND bot_id=?',(item_id,bot_id)).fetchone()
             if not bot or not item or item['status']!='pending': return False,'候選不存在或已完成審核'
             hook=bot['review_webhook'] or ''
@@ -449,7 +467,7 @@ def send_connector_review(bot_id,item_id):
     if not review_connector_lock.acquire(blocking=False): return False,'有其他審稿訊息傳送中，請稍後重試'
     try:
         with db() as c:
-            c.execute('BEGIN IMMEDIATE')
+            begin_review_write(c)
             bot=c.execute('SELECT * FROM bots WHERE id=?',(bot_id,)).fetchone()
             item=c.execute('SELECT * FROM items WHERE id=? AND bot_id=?',(item_id,bot_id)).fetchone()
             if not bot or not item or item['status']!='pending': return False,'候選不存在或已完成審核'
@@ -524,8 +542,11 @@ def run_bot(bot_id):
                 if '未取得原文' in i['basis'] or '未取得內文' in i['basis']:
                     summary='目前僅取得標題或簡介，尚無法確認文章細節；請查看來源後再補充摘要。'
                 tags=normalize_tags(x.get('tags',[])); tag_source=('AI：來源內文節錄（已核對關鍵文字）' if '內文節錄' in i['basis'] else 'AI：來源標題與簡介（已核對關鍵文字，資訊有限）') if tags else ''
-                cur=c.execute('INSERT OR IGNORE INTO items(bot_id,url,title,published,basis,summary,tags,tag_source,source_text,tag_evidence) VALUES(?,?,?,?,?,?,?,?,?,?)',(bot_id,i['url'],i['title'],i['date'],i['basis'],summary[:2000],json.dumps(tags,ensure_ascii=False),tag_source,i['text'][:MAX_ARTICLE_CHARS],json.dumps(x.get('_tag_evidence',{}),ensure_ascii=False))); count+=cur.rowcount
-                if cur.rowcount: new_ids.append(cur.lastrowid)
+                cur=c.execute('INSERT INTO items(bot_id,url,title,published,basis,summary,tags,tag_source,source_text,tag_evidence) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(bot_id,url) DO NOTHING RETURNING id',(bot_id,i['url'],i['title'],i['date'],i['basis'],summary[:2000],json.dumps(tags,ensure_ascii=False),tag_source,i['text'][:MAX_ARTICLE_CHARS],json.dumps(x.get('_tag_evidence',{}),ensure_ascii=False)))
+                added = cur.fetchone()
+                if added:
+                    new_ids.append(added[0])
+                    count += 1
             u=data.get('usage',{}); msg=f'完成：新增 {count} 則候選。'+(' 來源問題：'+'；'.join(issues) if issues else '')
             c.execute('INSERT INTO runs(bot_id,started,result,input_tokens,output_tokens,preference_query,preference_reason,manual_query) VALUES(?,?,?,?,?,?,?,?)',(bot_id,datetime.datetime.now().isoformat(timespec='seconds'),msg,u.get('input_tokens',0)+pref_usage.get('input_tokens',0),u.get('output_tokens',0)+pref_usage.get('output_tokens',0),pref_query,pref_reason,bot['_manual_query']))
         if count and bot.get('review_auto') and bot.get('review_webhook'):
@@ -564,7 +585,16 @@ def access_control():
     local_hosts=('127.0.0.1:'+port,'localhost:'+port,'127.0.0.1','localhost')
     origin=PUBLIC_ORIGIN if PUBLIC_ORIGIN and request.host==urlparse(PUBLIC_ORIGIN).netloc else None
     if not origin and (request.host not in local_hosts or request.remote_addr not in ('127.0.0.1','::1')): return '不允許的主機或來源',403
-    if origin and (request.remote_addr not in ('127.0.0.1','::1') or request.headers.get('X-Forwarded-Proto')!='https'): return '需經由本機 HTTPS 反向代理',403
+    if origin:
+        trusted = request.remote_addr in ('127.0.0.1','::1')
+        proxy = os.environ.get('SOCIAL_PROXY_HOST')
+        if proxy and not trusted:
+            try:
+                trusted = any(info[4][0] == request.remote_addr for info in socket.getaddrinfo(proxy, None))
+            except socket.gaierror:
+                trusted = False
+        if not trusted or request.headers.get('X-Forwarded-Proto') != 'https':
+            return '需經由已設定的 HTTPS 反向代理',403
     allowed=origin or ('http://'+request.host)
     if request.method=='POST' and request.headers.get('Origin')!=allowed: return '不允許跨來源請求',403
     if PASSWORD_HASH and request.path != '/login' and not request.path.startswith('/static/') and not session.get('authenticated'):
@@ -594,9 +624,9 @@ def state():
 def settings():
     d=request.get_json(); model=d.get('model','').strip(); key=d.get('key','').strip()
     with db() as c:
-        if key: c.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',('openai_key',key))
-        if d.get('youtube_key','').strip(): c.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',('youtube_key',d['youtube_key'].strip()))
-        if model: c.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',('model',model))
+        if key: c.execute('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('openai_key',key))
+        if d.get('youtube_key','').strip(): c.execute('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('youtube_key',d['youtube_key'].strip()))
+        if model: c.execute('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',('model',model))
     return jsonify(ok=True)
 @app.post('/api/settings/keys/<provider>/remove')
 def remove_local_key(provider):
@@ -604,7 +634,7 @@ def remove_local_key(provider):
     if setting is None:
         return jsonify(error='未知的金鑰類型'), 404
     with db() as connection:
-        connection.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (setting, ''))
+        connection.execute('INSERT INTO settings(key,value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', (setting, ''))
     return jsonify(ok=True)
 
 @app.post('/api/item/<int:iid>/tags')
@@ -680,7 +710,7 @@ def save_bot():
         if d.get('id'):
             c.execute('UPDATE bots SET name=?,direction=?,exclusions=?,sources=?,schedule=?,enabled=?,recipient=?,review_recipient=?,review_auto=?,youtube_query=? WHERE id=?',vals+(d['id'],)); bid=d['id']
         else:
-            cur=c.execute('INSERT INTO bots(name,direction,exclusions,sources,schedule,enabled,recipient,review_recipient,review_auto,youtube_query) VALUES(?,?,?,?,?,?,?,?,?,?)',vals); bid=cur.lastrowid
+            cur=c.execute('INSERT INTO bots(name,direction,exclusions,sources,schedule,enabled,recipient,review_recipient,review_auto,youtube_query) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id',vals); bid=cur.fetchone()[0]
         if d.get('token','').strip(): c.execute('UPDATE bots SET token=? WHERE id=?',(d['token'].strip(),bid))
         if d.get('channel_secret','').strip(): c.execute('UPDATE bots SET channel_secret=? WHERE id=?',(d['channel_secret'].strip(),bid))
         if d.get('review_webhook','').strip():
@@ -727,7 +757,7 @@ def deliver_one(bid,iid):
 
 def _deliver_one(bid,iid):
     with db() as c:
-        c.execute('BEGIN IMMEDIATE')
+        begin_review_write(c)
         bot=c.execute('SELECT * FROM bots WHERE id=?',(bid,)).fetchone()
         item=c.execute('SELECT * FROM items WHERE id=? AND bot_id=?',(iid,bid)).fetchone()
         if not bot or not item or item['status']!='approved': return False,'此候選尚未核准或不存在'
@@ -813,9 +843,15 @@ def scheduler_tick(now=None):
 
 def scheduler():
     while True:
-        scheduler_tick()
+        try:
+            scheduler_tick()
+        except Exception:
+            app.logger.error('排程暫時無法執行，將於下一次檢查重試')
         time.sleep(20)
 def acquire_instance_lock():
+    if PG_DSN:
+        from radar_postgres import scheduler_lock
+        return scheduler_lock(PG_DSN)
     # One scheduler per database, even when separate ports are used.
     handle=open(DB+'.lock','a+b')
     try:
