@@ -1,5 +1,9 @@
 # 議題雷達站 TOPIC RADAR
 
+## 自訂管理密碼
+
+從「系統設定」展開「變更管理密碼」，輸入兩次 12 至 128 個字元的新密碼並儲存。請在登入後五分鐘內完成，逾時可從表單重新登入。本站會保存密碼雜湊並讓其他裝置的舊登入失效。之後手機與電腦都使用新密碼。本機複製密碼工具只提供初始密碼。
+
 ## Supabase PostgreSQL 版本
 
 議題雷達使用伺服器端 PostgreSQL 連線與專用的 `topic_radar` schema。程式以 `topic_radar_app` 帳號操作，不需要對 Supabase Data API 開放 schema。雲端啟動使用 `serve.py`，只允許一個背景排程器持有 PostgreSQL session advisory lock。請使用資料庫直連或 session pooler。

@@ -11,7 +11,19 @@
 <div id="feedbackOptions" hidden><label>此串接的回報金鑰<input type="password" id="review_feedback_key" autocomplete="new-password" placeholder="貼上接線站管理員提供的回報金鑰"><small id="feedbackHelp">請向接線站管理員取得這條串接的專用回報金鑰。</small></label></div>
 <details id="directLine"><summary>進階：直接使用 LINE Messaging API</summary><div class="grid"><label>LINE Channel access token<input type="password" id="token" autocomplete="new-password" placeholder="留空則保留原設定"></label><label>LINE Channel secret<input type="password" id="channel_secret" autocomplete="new-password" placeholder="留空則保留原設定"></label><label>最終分享聊天室 ID<input id="recipient" placeholder="核准後分享的聊天室 ID"></label><label>私人審稿聊天室 ID<input id="review_recipient" placeholder="自己的 LINE 或私人審稿群 ID"></label></div></details>
 <label class="check"><input type="checkbox" id="review_auto"> 搜尋後自動將候選推送到私人審稿聊天室</label><label class="check"><input type="checkbox" id="enabled"> 啟用每日排程（伺服器須持續運行）</label><div class="actions"><button>儲存 Bot</button><button class="outline" type="button" onclick="resetBot()">清空／新增</button></div></form></details><details class="guide"><summary>LINE 審稿與分享說明</summary><p class="hint">接線站若尚未支援卡片，候選會以文字傳至私人審稿聊天室，請回平台審核；卡片功能啟用後，按鈕回報會在背景同步。若改用平台直接串接 LINE，才可設定 Channel secret 和公開 HTTPS webhook 使用互動審稿。若使用直接串接 LINE，可於核准後發送至已設定的目標群組；Flex 卡片的分享功能則由你選擇對象。LINE 一般群組須先邀請官方帳號並取得群組 ID。OpenChat 社群請複製內容後自行貼上；此處不會直接向 OpenChat 代發。發送前請確認目標是自己可控制的聊天室。</p></details></section>
-<section id="settings"><h2>API 金鑰與使用量</h2><form id="settingsform"><div class="grid">
+<section id="settings">{% if g.admin_hash %}
+<h2>帳號安全</h2>
+<details id="password-settings"><summary>變更管理密碼</summary>
+<form id="password-form" method="post" action="/api/settings/password">
+<p class="hint">這組密碼可在電腦和手機登入議題雷達站。變更後，其他裝置須用新密碼重新登入。</p>
+<div class="grid">
+<label>新管理密碼<input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="12 至 128 個字元，可使用長句" required></label>
+<label>再次輸入新密碼<input type="password" name="confirm" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+</div><button>儲存新密碼</button>
+<span id="password-result" role="status"></span>
+<a href="/login?settings=1" id="password-login" hidden>使用目前密碼重新登入</a>
+</form></details>{% endif %}
+<h2>API 金鑰與使用量</h2><form id="settingsform"><div class="grid">
 <div><label for="key">OpenAI API key</label>
  <input type="password" id="key" autocomplete="new-password" placeholder="輸入後按「儲存設定」" hidden>
  <div id="openai-saved" hidden><span class="badge approved">✓ 已完成輸入</span>

@@ -9,6 +9,35 @@ window.addEventListener('hashchange',showPage);showPage();
 function tagEvidence(i){try{let data=JSON.parse(i.tag_evidence||'{}');return Object.entries(data).map(([tag,quote])=>esc(tag)+'：'+esc(quote)).join('；')}catch{return ''}}
 function notice(s){$('notice').textContent=s;window.scrollTo({top:0,behavior:'smooth'})}
 async function post(url,data={}){let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});let j=await r.json();if(!r.ok)throw Error(j.error||'操作失敗');return j}
+$('password-form')?.addEventListener('submit', async event => {
+ event.preventDefault();
+ const form = event.currentTarget;
+ const button = form.querySelector('button');
+ const status = $('password-result');
+ $('password-login').hidden = true;
+ if (form.elements.password.value !== form.elements.confirm.value) {
+  status.textContent = '兩次輸入的新密碼不同。';
+  form.elements.confirm.focus();
+  return;
+ }
+ button.disabled = true;
+ try {
+  const response = await fetch(form.action, {
+   method: 'POST', headers: {'Content-Type':'application/json'},
+   body: JSON.stringify(Object.fromEntries(new FormData(form)))
+  });
+  const result = await response.json();
+  if (response.ok) {
+   form.reset();
+   status.textContent = '管理密碼已更新。手機現在可以用新密碼登入。';
+  } else {
+   status.textContent = result.error;
+   $('password-login').hidden = !(result.login || response.status === 401);
+  }
+ } catch {
+  status.textContent = '未能確認儲存結果，請檢查網路連線。';
+ } finally { button.disabled = false; }
+});
 function showKeyState(provider, field, saved) {
  const input = $(field);
  input.hidden = saved;

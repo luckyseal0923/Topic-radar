@@ -15,6 +15,29 @@ class Tests(unittest.TestCase):
   self.client=app.app.test_client(); self.h={'Host':'social.test','X-Forwarded-Proto':'https','Origin':'https://social.test'}
   self.assertEqual(self.client.post('/login',data={'password':'safe-test-password'},headers=self.h).status_code,302)
  def post(self,path,data): return self.client.post(path,json=data,headers=self.h)
+ def test_admin_password_rotation(self):
+  endpoint='/api/settings/password'
+  original='safe-test-password'
+  replacement='a new test passphrase'
+  new={'password':replacement,'confirm':replacement}
+  other=self.client.application.test_client()
+  self.assertEqual(other.post(endpoint,json=new,headers=self.h).status_code,401)
+  other.post('/login',data={'password':original},headers=self.h)
+  self.assertEqual(self.post(endpoint,{**new,'confirm':'different'}).status_code,400)
+  self.assertEqual(self.post(endpoint,{'password':'short','confirm':'short'}).status_code,400)
+  self.assertEqual(self.client.post(endpoint,json=new,headers={**self.h,'Origin':'https://invalid.test'}).status_code,403)
+  with patch('app.time.time',return_value=app.time.time()+301):
+   self.assertEqual(self.post(endpoint,new).status_code,403)
+  try:
+   self.assertEqual(self.post(endpoint,new).status_code,200)
+   self.assertNotEqual(app.get_setting('admin_password_hash'),replacement)
+   self.assertEqual(self.client.get('/api/state',headers=self.h).status_code,200)
+   self.assertEqual(other.get('/api/state',headers=self.h).status_code,401)
+   self.assertEqual(other.post('/login',data={'password':original},headers=self.h).status_code,401)
+   res=other.post('/login?settings=1',data={'password':replacement},headers=self.h)
+   self.assertEqual(res.location,'/#settings')
+  finally:
+   with app.db() as c: c.execute("DELETE FROM settings WHERE key='admin_password_hash'")
  def test_mobile_security(self):
   c=app.app.test_client(); h=self.h
   self.assertEqual(c.get('/api/state',headers=h).status_code,401)
@@ -125,7 +148,8 @@ class Tests(unittest.TestCase):
   class R:
    ok=True;status_code=200
    def json(self): return {'output':[{'content':[{'type':'output_text','text':json.dumps({'items':[{'id':first,'tags':[{'name':'AI應用','evidence':'AI應用開發'},{'name':'開發','evidence':'AI應用開發'}]},{'id':second,'tags':[{'name':'invalid','evidence':'pending'}]}]},ensure_ascii=False)}]}], 'usage':{'input_tokens':10,'output_tokens':4}}
-  with patch.object(app.requests,'post',return_value=R()) as post,patch.object(app,'get_setting',return_value='test-key'):
+  get_setting=app.get_setting
+  with patch.object(app.requests,'post',return_value=R()) as post,patch.object(app,'get_setting',side_effect=lambda key:'test-key' if key=='openai_key' else get_setting(key)):
    result=self.post(f'/api/preferences/{bid}/backfill',{});self.assertEqual(result.status_code,200);self.assertEqual(result.json['count'],1)
    content=json.loads(post.call_args.kwargs['json']['input'][1]['content']);self.assertEqual(len(content['來源資料']),1);self.assertEqual(content['來源資料'][0]['已保存的來源文字'],'')
   with app.db() as c:

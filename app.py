@@ -2,8 +2,8 @@ import os, sqlite3, json, threading, time, datetime, re, ipaddress, socket, hmac
 from storage_lock import begin_review_write
 from pathlib import Path
 from contextlib import closing
-from werkzeug.security import check_password_hash
-from flask import session, redirect, make_response
+from werkzeug.security import check_password_hash, generate_password_hash
+from flask import g, session, redirect, make_response
 from urllib.parse import quote, urlparse
 import requests, feedparser
 from connector_flex import prepare_gateway_card
@@ -578,6 +578,15 @@ def run_bot(bot_id):
 def headers(resp):
     resp.headers['Cache-Control']='no-store'; resp.headers['X-Content-Type-Options']='nosniff'; return resp
 login_attempts={}
+
+def session_version(password_hash):
+    return hashlib.sha256(password_hash.encode()).hexdigest()
+
+def sign_in(password_hash):
+    session.clear()
+    session['admin_version'] = session_version(password_hash)
+    session['verified_at'] = time.time()
+
 @app.before_request
 def access_control():
     if request.path.startswith('/webhook/'): return
@@ -597,19 +606,49 @@ def access_control():
             return '需經由已設定的 HTTPS 反向代理',403
     allowed=origin or ('http://'+request.host)
     if request.method=='POST' and request.headers.get('Origin')!=allowed: return '不允許跨來源請求',403
-    if PASSWORD_HASH and request.path != '/login' and not request.path.startswith('/static/') and not session.get('authenticated'):
+    if request.path.startswith('/static/'):
+        return
+    g.admin_hash = get_setting('admin_password_hash') or PASSWORD_HASH
+    if g.admin_hash and request.path != '/login' and session.get('admin_version') != session_version(g.admin_hash):
         return (jsonify(error='請先登入'),401) if request.path.startswith('/api/') else redirect('/login')
 
 @app.route('/login',methods=['GET','POST'])
 def login():
-    if not PASSWORD_HASH: return redirect('/')
+    if not g.admin_hash: return redirect('/')
     if request.method=='POST':
         now=time.time(); ip=request.remote_addr; attempts=login_attempts.get(ip,[]); attempts=[x for x in attempts if now-x<300]
         if len(attempts)>=5: return '登入嘗試過多，請 5 分鐘後再試',429
-        if check_password_hash(PASSWORD_HASH,request.form.get('password','')):
-            login_attempts.pop(ip,None); session.clear(); session['authenticated']=True; return redirect('/')
+        if check_password_hash(g.admin_hash,request.form.get('password','')):
+            login_attempts.pop(ip,None)
+            sign_in(g.admin_hash)
+            return redirect('/#settings' if request.args.get('settings') == '1' else '/')
         attempts.append(now); login_attempts[ip]=attempts; return render_template('login.html',error='密碼不正確'),401
     return render_template('login.html',error='')
+
+@app.post('/api/settings/password')
+def change_password():
+    if not g.admin_hash:
+        return jsonify(error='此入口未啟用管理密碼'), 403
+    if time.time() - session.get('verified_at', 0) >= 300:
+        return jsonify(error='請先用目前的密碼重新登入，再設定新密碼。', login=True), 403
+    data = request.get_json(silent=True)
+    password = data.get('password') if isinstance(data, dict) else None
+    if not isinstance(password, str) or not 12 <= len(password) <= 128 or not password.strip():
+        return jsonify(error='請輸入 12 至 128 個字元的密碼。'), 400
+    if password != data.get('confirm'):
+        return jsonify(error='兩次輸入的新密碼不同。'), 400
+    if check_password_hash(g.admin_hash, password):
+        return jsonify(error='請選擇和目前密碼不同的新密碼。'), 400
+    new_hash = generate_password_hash(password)
+    with db() as c:
+        changed = c.execute(
+            "INSERT INTO settings(key,value) VALUES('admin_password_hash',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE settings.value=?",
+            (new_hash, g.admin_hash)).rowcount
+    if not changed:
+        return jsonify(error='管理密碼剛被更新，請重新登入。', login=True), 409
+    sign_in(new_hash)
+    return jsonify(ok=True)
 
 @app.post('/logout')
 def logout():
