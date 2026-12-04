@@ -1,0 +1,14 @@
+data/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+key.txt
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/connector-flex-worktree/
+/開發日誌/
+/*對照.md

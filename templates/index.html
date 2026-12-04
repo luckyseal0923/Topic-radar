@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>議題雷達站 TOPIC RADAR</title><link rel="stylesheet" href="/static/style.css"></head><body><header class="masthead"><div class="wrap brand"><span class="radar-mark" aria-hidden="true"></span><div><h1>議題雷達站</h1><span class="wordmark" lang="en">TOPIC RADAR</span></div></div></header><main class="wrap"><div id="notice" role="status"></div><nav aria-label="主要導覽"><a href="#review">新聞審核</a><a href="#article-history">文章歷史與分享</a><a href="#bots">Bot 設定</a><a href="#settings">系統設定</a><a href="#history">執行紀錄</a></nav>
+<section id="review">
+  <div class="sectiontitle"><div><h2>待審新聞 <span id="pendingCount" class="count"></span></h2></div><label>審稿 Bot<select id="filter" onchange="render()"></select></label></div>
+  <div class="toolbar"><details class="preference"><summary>議題偏好與排序</summary><div id="preferencePanel"></div></details><button class="outline" onclick="refreshReviews()">更新審核狀態</button></div>
+  <div id="items"></div>
+</section>
+<section id="article-history"><div class="sectiontitle"><div><h2>文章歷史與分享</h2></div><label>選擇 Bot <select id="historyFilter" onchange="selectHistoryBot()"></select></label></div><div class="sharebox"><h3>分享最近核准的文章</h3><details><summary id="shareCount">查看分享清單</summary><ol id="sharePreview"></ol></details><div class="actions"><button onclick="copyApproved()">複製分享文字</button><button class="outline" onclick="sendApproved()">發送至已設定的 LINE 聊天室</button></div></div><div id="historyItems"></div></section>
+<section id="bots"><h2>Bot 與搜尋設定</h2><div id="botlist"></div><details id="botEditor"><summary>新增或編輯 Bot</summary><form id="botform"><h3 id="formtitle">新增 Bot</h3><input type="hidden" id="bid"><div class="grid"><label>Bot 名稱<input id="name" required placeholder="例如：AI 情報小幫手"></label><label>每天搜尋時間（電腦本地時間）<input type="time" id="schedule"></label></div><label>想搜尋的方向<textarea id="direction" required placeholder="用自己的話描述，例如：關注 AI 應用與開發"></textarea></label><label>YouTube 搜尋關鍵字（可留空沿用搜尋方向）<input id="youtube_query" placeholder="例如：AI agent tutorial"></label><label>不希望出現的內容<textarea id="exclusions" placeholder="例如：排除投資建議；模糊內容標示供人工判斷"></textarea></label><label>指定新聞或影片來源（選填，每行一個）<textarea id="sources" placeholder="RSS 網址、YouTube 頻道 RSS、單支影片或文章網址"></textarea><small>新聞搜尋會依搜尋方向自動執行；指定來源可留空。可輸入 YouTube @帳號、channel/ID、影片網址或頻道 RSS。@帳號與影片查詢需要 YouTube API key。</small></label><h3>用 LINEBOT 接線站收件</h3>
+<label>接線站發送 Webhook<input type="password" id="review_webhook" autocomplete="new-password" placeholder="貼上這條串接的發送網址"><small id="hookHelp">收件對話由接線站配對。填入發送網址即可推送文字。</small></label>
+<label class="check"><input type="checkbox" id="review_flex_enabled"> 使用 Flex 卡片，在 LINE 按喜歡或不喜歡</label>
+<div id="feedbackOptions" hidden><label>此串接的回報金鑰<input type="password" id="review_feedback_key" autocomplete="new-password" placeholder="貼上接線站管理員提供的回報金鑰"><small id="feedbackHelp">請向接線站管理員取得這條串接的專用回報金鑰。</small></label></div>
+<details id="directLine"><summary>進階：直接使用 LINE Messaging API</summary><div class="grid"><label>LINE Channel access token<input type="password" id="token" autocomplete="new-password" placeholder="留空則保留原設定"></label><label>LINE Channel secret<input type="password" id="channel_secret" autocomplete="new-password" placeholder="留空則保留原設定"></label><label>最終分享聊天室 ID<input id="recipient" placeholder="核准後分享的聊天室 ID"></label><label>私人審稿聊天室 ID<input id="review_recipient" placeholder="自己的 LINE 或私人審稿群 ID"></label></div></details>
+<label class="check"><input type="checkbox" id="review_auto"> 搜尋後自動將候選推送到私人審稿聊天室</label><label class="check"><input type="checkbox" id="enabled"> 啟用每日排程（程式與電腦須持續運行）</label><div class="actions"><button>儲存 Bot</button><button class="outline" type="button" onclick="resetBot()">清空／新增</button></div></form></details><details class="guide"><summary>LINE 審稿與分享說明</summary><p class="hint">接線站若尚未支援卡片，候選會以文字傳至私人審稿聊天室，請回平台審核；卡片功能啟用後，按鈕回報會在背景同步。若改用平台直接串接 LINE，才可設定 Channel secret 和公開 HTTPS webhook 使用互動審稿。若使用直接串接 LINE，可於核准後發送至已設定的目標群組；Flex 卡片的分享功能則由你選擇對象。LINE 一般群組須先邀請官方帳號並取得群組 ID。OpenChat 社群請複製內容後自行貼上；此處不會直接向 OpenChat 代發。發送前請確認目標是自己可控制的聊天室。</p></details></section>
+<section id="settings"><h2>API 金鑰與使用量</h2><form id="settingsform"><div class="grid">
+<div><label for="key">OpenAI API key</label>
+ <input type="password" id="key" autocomplete="new-password" placeholder="輸入後按「儲存設定」" hidden>
+ <div id="openai-saved" hidden><span class="badge approved">✓ 已完成輸入</span>
+ <button type="button" class="outline" onclick="removeLocalKey('openai',this)" aria-label="撤銷本站的 OpenAI API key">撤銷本站金鑰</button></div>
+</div>
+<div><label for="youtube_key">YouTube Data API key</label>
+ <input type="password" id="youtube_key" autocomplete="new-password" placeholder="用於搜尋公開影片" hidden>
+ <div id="youtube-saved" hidden><span class="badge approved">✓ 已完成輸入</span>
+ <button type="button" class="outline" onclick="removeLocalKey('youtube',this)" aria-label="撤銷本站的 YouTube Data API key">撤銷本站金鑰</button></div>
+<details><summary>去哪裡取得 YouTube 金鑰？</summary><ol>
+ <li>選擇或建立 Google Cloud 專案，<a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">啟用 YouTube Data API v3</a>。</li>
+ <li>到同一專案的<a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">憑證頁</a>，選「建立憑證」→「API 金鑰」。在「API 限制」中選取 YouTube Data API v3。</li>
+ <li>複製金鑰，貼回上方欄位，再按「儲存設定」。</li></ol></details></div>
+<div><label for="model">模型</label>
+<select id="model"><option value="gpt-4.1-mini">GPT-4.1 mini（平台預設）</option><option value="gpt-4.1">GPT-4.1</option><option value="gpt-4.1-nano">GPT-4.1 nano</option><option value="">自訂模型…</option></select>
+<label id="custom-model-label" hidden>自訂模型 ID<input id="custom-model" autocomplete="off" placeholder="輸入完整模型 ID"></label>
+<small>套用於所有 Bot 的後續摘要與選題。模型使用權限依你的 OpenAI 帳戶而定。</small></div></div><button>儲存設定</button></form><details class="guide"><summary>搜尋來源與費用說明</summary><p class="hint">Google News 與 Hacker News RSS 搜尋及指定網頁不需搜尋金鑰；每次最多處理 5 個指定來源，並擷取至多 5 篇可公開取得的文章節錄，每篇最多 4,000 字元。無法取得時標示 RSS 或簡介依據。YouTube 主動搜尋使用 YouTube Data API，需啟用服務及 API key；每次執行每個 Bot 會呼叫一次搜尋，其他指定來源查詢可能另用配額。額度及費用請至 Google Cloud 主控台查詢。OpenAI 摘要按所選模型與輸入／輸出 token 計費；本平台不使用 OpenAI 網路搜尋工具。紀錄顯示 API 回傳 token 數，非實際帳單或金額。<a href="https://platform.openai.com/pricing/" target="_blank" rel="noopener">查看官方價格</a>。LINE 發訊可能計入官方帳號額度。</p></details></section>
+<section id="history"><h2>執行紀錄</h2><div id="runs"></div></section><footer>本機優先 · 手機存取需要安全 HTTPS 代理與登入</footer></main><script src="/static/app.js"></script></body></html>
