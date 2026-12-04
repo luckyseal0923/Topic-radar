@@ -2,7 +2,7 @@
 
 ## 自訂管理密碼
 
-從「系統設定」展開「變更管理密碼」，輸入兩次 12 至 128 個字元的新密碼並儲存。請在登入後五分鐘內完成，逾時可從表單重新登入。本站會保存密碼雜湊並讓其他裝置的舊登入失效。之後手機與電腦都使用新密碼。本機複製密碼工具只提供初始密碼。
+從「系統設定」展開「變更管理密碼」，輸入兩次 8 至 128 個字元的新密碼並儲存。請在登入後五分鐘內完成，逾時可從表單重新登入。本站會保存密碼雜湊並讓其他裝置的舊登入失效。之後手機與電腦都使用新密碼。本機複製密碼工具只提供初始密碼。
 
 ## Supabase PostgreSQL 版本
 
@@ -22,7 +22,7 @@
 本機模式預設不對外開放。手機存取要先有有效 HTTPS 反向代理及管理密碼。下列為既有 Tailscale tailnet 的一種方式，手機與電腦需登入同一 tailnet；此設定不等於公開網際網路 webhook。
 
 1. 確認 Tailscale 管理主控台已允許 HTTPS / MagicDNS，且裝置有 HTTPS 名稱。確認 `tailscale serve status`，不要覆蓋既有服務設定。
-2. 在本資料夾先關閉自己啟動的 8768 本機版，再執行 `powershell -ExecutionPolicy Bypass -File .\start-mobile.ps1`，輸入裝置的 `https://…ts.net` 名稱，並自行設定至少 12 字元的管理密碼。此視窗保持開啟。
+2. 在本資料夾先關閉自己啟動的 8768 本機版，再執行 `powershell -ExecutionPolicy Bypass -File .\start-mobile.ps1`，輸入裝置的 `https://…ts.net` 名稱，並自行設定至少 8 字元的管理密碼。此視窗保持開啟。
 3. 在另一個 PowerShell 視窗執行 `tailscale serve --bg 8768`，依 Tailscale 提示完成必要設定。手機開啟 Tailscale 並連線到同一 tailnet，使用步驟 2 的 HTTPS 網址與管理密碼登入。
 4. 使用完畢，以 `tailscale serve status` 確認管理項目，並依本機 Tailscale 指引移除自行建立的 Serve 設定。不要使用 Funnel 公開管理頁。更改密碼或重新啟動程式需重新輸入。
 

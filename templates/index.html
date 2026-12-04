@@ -17,8 +17,8 @@
 <form id="password-form" method="post" action="/api/settings/password">
 <p class="hint">這組密碼可在電腦和手機登入議題雷達站。變更後，其他裝置須用新密碼重新登入。</p>
 <div class="grid">
-<label>新管理密碼<input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="12 至 128 個字元，可使用長句" required></label>
-<label>再次輸入新密碼<input type="password" name="confirm" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+<label>新管理密碼<input type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="8 至 128 個字元，可使用長句" required></label>
+<label>再次輸入新密碼<input type="password" name="confirm" minlength="8" maxlength="128" autocomplete="new-password" required></label>
 </div><button>儲存新密碼</button>
 <span id="password-result" role="status"></span>
 <a href="/login?settings=1" id="password-login" hidden>使用目前密碼重新登入</a>

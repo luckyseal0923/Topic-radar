@@ -18,13 +18,13 @@ class Tests(unittest.TestCase):
  def test_admin_password_rotation(self):
   endpoint='/api/settings/password'
   original='safe-test-password'
-  replacement='a new test passphrase'
+  replacement='正好八個字元密碼'
   new={'password':replacement,'confirm':replacement}
   other=self.client.application.test_client()
   self.assertEqual(other.post(endpoint,json=new,headers=self.h).status_code,401)
   other.post('/login',data={'password':original},headers=self.h)
   self.assertEqual(self.post(endpoint,{**new,'confirm':'different'}).status_code,400)
-  self.assertEqual(self.post(endpoint,{'password':'short','confirm':'short'}).status_code,400)
+  self.assertEqual(self.post(endpoint,{'password':'七個字元不夠長','confirm':'七個字元不夠長'}).status_code,400)
   self.assertEqual(self.client.post(endpoint,json=new,headers={**self.h,'Origin':'https://invalid.test'}).status_code,403)
   with patch('app.time.time',return_value=app.time.time()+301):
    self.assertEqual(self.post(endpoint,new).status_code,403)

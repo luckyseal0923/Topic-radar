@@ -633,8 +633,8 @@ def change_password():
         return jsonify(error='請先用目前的密碼重新登入，再設定新密碼。', login=True), 403
     data = request.get_json(silent=True)
     password = data.get('password') if isinstance(data, dict) else None
-    if not isinstance(password, str) or not 12 <= len(password) <= 128 or not password.strip():
-        return jsonify(error='請輸入 12 至 128 個字元的密碼。'), 400
+    if not isinstance(password, str) or not 8 <= len(password) <= 128 or not password.strip():
+        return jsonify(error='請輸入 8 至 128 個字元的密碼。'), 400
     if password != data.get('confirm'):
         return jsonify(error='兩次輸入的新密碼不同。'), 400
     if check_password_hash(g.admin_hash, password):

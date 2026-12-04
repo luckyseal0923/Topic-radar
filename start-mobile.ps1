@@ -3,10 +3,10 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $origin = Read-Host '輸入 Tailscale Serve 給此電腦的 HTTPS 網址，例如 https://裝置名稱.tailnet名稱.ts.net'
 if ($origin -notmatch '^https://[A-Za-z0-9.-]+(?::[0-9]+)?/?$') { throw '請輸入完整 HTTPS 網址，不包含路徑。' }
-$passSecure = Read-Host '設定管理密碼（至少 12 字元；輸入不顯示）' -AsSecureString
+$passSecure = Read-Host '設定管理密碼（至少 8 字元；輸入不顯示）' -AsSecureString
 $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($passSecure)
 try { $passText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
-if ($passText.Length -lt 12) { throw '密碼至少需要 12 字元。' }
+if ($passText.Length -lt 8) { throw '密碼至少需要 8 字元。' }
 $env:SOCIAL_PASSWORD_HASH = $passText | python -c "import sys; from werkzeug.security import generate_password_hash; print(generate_password_hash(sys.stdin.readline().rstrip('\r\n')))"
 $passText = $null
 $env:SOCIAL_PUBLIC_ORIGIN = $origin.TrimEnd('/')
