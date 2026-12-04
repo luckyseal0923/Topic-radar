@@ -32,6 +32,9 @@ def background():
 if __name__ == '__main__':
     if not app.PG_DSN or not app.PUBLIC_ORIGIN or not app.PASSWORD_HASH:
         raise RuntimeError('雲端服務需要 PostgreSQL、HTTPS 網址及管理密碼')
+    network = os.environ.get('COOLIFY_RESOURCE_UUID')
+    proxy = f'coolify-proxy.{network}' if network else 'coolify-proxy'
+    os.environ.setdefault('SOCIAL_PROXY_HOST', proxy)
     threading.Thread(target=background, daemon=True).start()
     # app.access_control validates the actual TCP peer before accepting proxy headers.
     serve(app.app, host='0.0.0.0', port=3000, clear_untrusted_proxy_headers=False)

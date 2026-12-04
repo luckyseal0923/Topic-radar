@@ -7,7 +7,6 @@ services:
     environment:
       TZ: Asia/Taipei
       SOCIAL_PUBLIC_ORIGIN: ${SOCIAL_PUBLIC_ORIGIN}
-      SOCIAL_PROXY_HOST: coolify-proxy
       SOCIAL_PASSWORD_HASH_FILE: /run/secrets/admin_hash
       TOPIC_RADAR_DATABASE_URL_FILE: /run/secrets/database_url
     volumes:
