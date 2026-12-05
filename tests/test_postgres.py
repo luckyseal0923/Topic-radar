@@ -64,6 +64,9 @@ mix={'total':3,'videos':2,'news_mode':'latest','video_mode':'popular'}
 assert client.post('/api/bot/1/digest-mix',headers=headers,json=mix).status_code==200
 bots=client.get('/api/state',headers=headers).json['bots']
 assert bots[0]['digest_mix']==mix and all('digest_mix' not in bot for bot in bots[1:])
+assert bots[0]['article_sources']==['openai','vscode','papers']
+assert client.post('/api/bot/1/article-sources',headers=headers,json=['papers']).status_code==200
+assert client.get('/api/state',headers=headers).json['bots'][0]['article_sources']==['papers']
 """
                 subprocess.run([sys.executable, '-c', code], env=env, cwd=ROOT, check=True)
                 leader = scheduler_lock(dsn)

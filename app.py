@@ -9,6 +9,7 @@ import requests, feedparser
 from connector_flex import prepare_gateway_card
 import dialogue
 import digest_mix
+import discovery_sources
 from social_flex_feedback import ensure_schema as ensure_flex_schema, create_reference, target_hash
 from connector_feedback import poll_gateway_feedback
 from bs4 import BeautifulSoup
@@ -89,12 +90,16 @@ def get_setting(k):
     return os.environ.get(env_name, '') if env_name else ''
 def public_bot(r):
     if dialogue.eligible(r):
-        r={**dict(r),'digest_mix':read_digest_mix(r['id'])}
+        r={**dict(r),'digest_mix':read_digest_mix(r['id']),'article_sources':read_article_sources(r['id'])}
     d=dict(r); d['has_token']=bool(d.pop('token')); d['has_secret']=bool(d.pop('channel_secret')); d['has_review_webhook']=bool(d.pop('review_webhook')); d['has_feedback_key']=bool(d.pop('review_feedback_key')); d['feedback_status']=feedback_status.get(d['id'],'尚未檢查'); return d
 
 def read_digest_mix(bid):
     value=get_setting(f'digest.mix.{bid}')
     return json.loads(value) if value else digest_mix.DEFAULT.copy()
+
+def read_article_sources(bid):
+    value=get_setting(f'digest.sources.{bid}')
+    return json.loads(value) if value else list(discovery_sources.SOURCES)
 
 def safe_url(url):
     p=urlparse(url)
@@ -397,6 +402,12 @@ def collect(bot):
                 if basis.startswith('公開文章'): fetched+=1
         except Exception as e: issues.append(kind+' '+url+': '+str(e)[:180])
     results+=yt_results
+    if mix and mix['videos']<mix['total']:
+        for source in bot.get('_article_sources',[]):
+            try:
+                results.extend(discovery_sources.collect(source,fetch))
+            except (ValueError,requests.RequestException,KeyError,TypeError,OSError) as ex:
+                issues.append(discovery_sources.SOURCES[source][0]+' 取得失敗：'+str(ex)[:150])
     if mix:
         results=[i for i in results if (mix['videos'] if digest_mix.video_id(i['url']) else mix['total']-mix['videos'])]
         results=digest_mix.cluster_news(results,time.time())
@@ -418,6 +429,12 @@ def collect(bot):
         for group in groups.values():
             if group and len(items)<35: items.append(group.pop(0))
     if mix:
+        # Extra article feeds share the same candidate budget. Reserve the requested video slots.
+        missing=mix['videos']-sum(bool(digest_mix.video_id(i['url'])) for i in items)
+        if missing>0 and len(items)==35:
+            remaining=(i for group in groups.values() for i in group if digest_mix.video_id(i['url']))
+            slots=[n for n in reversed(range(len(items))) if not digest_mix.video_id(items[n]['url'])]
+            for n,video in zip(slots[:missing],remaining): items[n]=video
         ids={digest_mix.video_id(i['url']) for i in items}-{''}
         if ids and get_setting('youtube_key'):
             try:
@@ -429,7 +446,10 @@ def collect(bot):
                     if vid in views: item['views']=views[vid]
             except (ValueError,requests.RequestException,KeyError):
                 issues.append('YouTube 觀看數未取得，依現有資料排序')
-    for item in items:
+    # Release feeds sometimes contain only a link; give the newest notes one of the existing fetch slots.
+    first_notes=next((i for i in items if i['basis'].startswith('VS Code 版本發布：RSS 標題')),None)
+    enrichment=([first_notes]+[i for i in items if i is not first_notes]) if first_notes else items
+    for item in enrichment:
         if fetched>=MAX_ARTICLE_FETCHES: break
         if 'RSS 標題' not in item['basis'] or not is_article_url(item['url']): continue
         fetched+=1
@@ -438,7 +458,9 @@ def collect(bot):
             if not is_article_url(final): continue
             _,body,date,basis=extract_page(raw,final)
             if basis.startswith('公開文章'):
-                item.update(url=final,text=body,basis=basis)
+                label=next((name+'：' for name,_ in discovery_sources.SOURCES.values()
+                            if item['basis'].startswith(name+'：')),'')
+                item.update(url=final,text=body,basis=label+basis)
                 if item['date']=='日期未提供' and date: item['date']=date
         except Exception:
             # Keep the accurately labelled RSS fallback on inaccessible sources.
@@ -579,6 +601,7 @@ def run_bot(bot_id):
         context=preference_context(bot)
         if dialogue.eligible(bot):
             bot['_digest_mix']=context['digest_mix']=read_digest_mix(bot_id)
+            bot['_article_sources']=read_article_sources(bot_id)
         plan_issue=''
         try:
             pref_query,pref_reason,pref_usage=plan_preferences(bot,context,key)
@@ -892,6 +915,17 @@ def save_digest_mix(bid):
         if not dialogue.eligible(bot): return jsonify(error='此 Bot 未開放推播組合設定'),404
         c.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                   (f'digest.mix.{bid}',json.dumps(config)))
+    return jsonify(ok=True)
+
+@app.post('/api/bot/<int:bid>/article-sources')
+def save_article_sources(bid):
+    ids=request.get_json()
+    if not discovery_sources.valid(ids): return jsonify(error='來源選項無效'),400
+    with db() as c:
+        row=c.execute('SELECT id,name FROM bots WHERE id=?',(bid,)).fetchone()
+        if not dialogue.eligible(row): return jsonify(error='此 Bot 未開放延伸來源'),404
+        c.execute('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                  (f'digest.sources.{bid}',json.dumps(ids)))
     return jsonify(ok=True)
 
 @app.post('/api/bot/<int:bid>/review-flex')

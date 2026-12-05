@@ -386,6 +386,28 @@ class Tests(unittest.TestCase):
    self.assertEqual(items[0]['views'],1234)
    fetch.assert_not_called()
 
+ def test_article_sources_controls_and_isolation(self):
+  bid=self.post('/api/bot',{'name':'AI 應用與開發','direction':'AI'}).json['id']
+  other=self.post('/api/bot',{'name':'other','direction':'test'}).json['id']
+  with patch.object(app.dialogue,'PILOT_ID',bid):
+   def settings(): return {b['id']:b for b in self.client.get('/api/state',headers=self.h).json['bots']}
+   self.assertEqual(settings()[bid]['article_sources'],['openai','vscode','papers'])
+   self.assertNotIn('article_sources',settings()[other])
+   self.assertEqual(self.post(f'/api/bot/{other}/article-sources',['openai']).status_code,404)
+   self.assertEqual(self.post(f'/api/bot/{bid}/article-sources',['unknown']).status_code,400)
+   self.assertEqual(self.post(f'/api/bot/{bid}/article-sources',[]).status_code,200)
+   self.assertEqual(settings()[bid]['article_sources'],[])
+   bot={'direction':'AI','sources':'','_digest_mix':{**app.digest_mix.DEFAULT,'videos':0},'_article_sources':['papers','vscode']}
+   sample={'title':'paper','date':'today','text':'abstract','basis':'Hugging Face 每日論文：論文標題與作者摘要','url':'https://huggingface.co/papers/1234.56789'}
+   with patch.object(app.discovery_sources,'collect',side_effect=[[sample],ValueError('offline')]) as sources,patch.object(app,'fetch',side_effect=ValueError('offline')),patch.object(app,'youtube_api',return_value=[]):
+    items,issues=app.collect(bot)
+    self.assertEqual([x.args[0] for x in sources.call_args_list],['papers','vscode'])
+    self.assertEqual(items,[sample])
+    self.assertTrue(any('VS Code' in w for w in issues))
+    bot['_digest_mix']['videos']=5
+    app.collect(bot)
+    self.assertEqual(sources.call_count,2)
+
  def test_dialogue_search_and_selection_are_scoped(self):
   from unittest.mock import Mock
   name='測試｜AI 應用與開發'

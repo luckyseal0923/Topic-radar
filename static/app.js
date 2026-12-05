@@ -123,7 +123,23 @@ function showDigestMix(){
  for(let n=1;n<=5;n++)total.add(new Option(n+' 則',n));
  total.value=config.total;
  fillVideoSlots(config.total,config.videos);
+ for(const input of $('articleSourcesForm').querySelectorAll('input')){
+  input.checked=bot.article_sources.includes(input.value);
+ }
 }
+$('articleSourcesForm').onsubmit=async event=>{
+ event.preventDefault();
+ const bot=state.bots.find(b=>b.digest_mix);
+ if(!bot)return;
+ const form=event.currentTarget,button=form.querySelector('button');
+ const ids=Array.from(form.querySelectorAll('input:checked'),input=>input.value);
+ button.disabled=true;
+ try{
+  await post('/api/bot/'+bot.id+'/article-sources',ids);
+  bot.article_sources=ids;
+  notice('文章來源已儲存，從下一批搜尋起生效。');
+ }catch(e){notice(e.message)}finally{button.disabled=false}
+};
 $('mixTotal').onchange=()=>fillVideoSlots(Number($('mixTotal').value),Number($('mixVideos').value));
 $('mixForm').onsubmit=async event=>{
  event.preventDefault();
