@@ -60,7 +60,7 @@ async function removeLocalKey(provider, button) {
   button.disabled = false;
  }
 }
-async function load(){let sel=$('filter').value;state=await (await fetch('/api/state')).json();$('filter').innerHTML=state.bots.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');if(state.bots.some(b=>String(b.id)===sel))$('filter').value=sel;$('historyFilter').innerHTML=$('filter').innerHTML;$('historyFilter').value=$('filter').value;showKeyState('openai','key',state.has_key);showKeyState('youtube','youtube_key',state.has_youtube_key);showSavedModel(state.model);render()}
+async function load(){let sel=$('filter').value;state=await (await fetch('/api/state')).json();$('filter').innerHTML=state.bots.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('');if(state.bots.some(b=>String(b.id)===sel))$('filter').value=sel;$('historyFilter').innerHTML=$('filter').innerHTML;$('historyFilter').value=$('filter').value;showKeyState('openai','key',state.has_key);showKeyState('youtube','youtube_key',state.has_youtube_key);showSavedModel(state.model);showDigestMix();render()}
 function renderCard(item) {
  const {id, status} = item;
  const labels = {pending:'待審核', approved:'已核准', rejected:'已排除'};
@@ -100,6 +100,45 @@ $('items').innerHTML=pending.length?pending.map(renderCard).join(''):'<p class="
 $('historyItems').innerHTML=reviewed.length?reviewed.map(renderCard).join(''):'<p class="hint">這個 Bot 尚無已審核文章。</p>';
 $('runs').innerHTML=state.runs.length?state.runs.map(r=>`<div class="run"><b>${esc(state.bots.find(b=>b.id===r.bot_id)?.name||'Bot')} · ${esc(r.started)}</b><div>${esc(r.result)}</div>${r.manual_query?`<div class="muted">人工順位延伸查詢：${esc(r.manual_query)}</div>`:''}${r.preference_query?`<div class="muted">延伸查詢：${esc(r.preference_query)} · ${esc(r.preference_reason)}</div>`:''}<div class="muted">輸入 ${r.input_tokens} / 輸出 ${r.output_tokens} tokens</div></div>`).join(''):'<p class="hint">尚無執行紀錄。</p>'}
 function selectHistoryBot(){$('filter').value=$('historyFilter').value;render()}
+
+function fillVideoSlots(total, videos){
+ const list=$('mixVideos');
+ list.replaceChildren();
+ for(let n=0;n<=total;n++)list.add(new Option(`文章 ${total-n} 則 ＋ YouTube ${n} 則`,n));
+ list.value=String(Math.min(total,videos));
+}
+function showDigestMix(){
+ const bot=state.bots.find(b=>b.digest_mix);
+ $('mixPanel').hidden=!bot;
+ if(!bot)return;
+ const config=bot.digest_mix;
+ for(const [id,mode] of [['newsMode',config.news_mode],['videoMode',config.video_mode]]){
+  const el=$(id);
+  el.replaceChildren();
+  for(const [value,label] of [['latest','最新優先'],['balanced','平衡'],['popular','熱門優先']])el.add(new Option(label,value));
+  el.value=mode;
+ }
+ const total=$('mixTotal');
+ total.replaceChildren();
+ for(let n=1;n<=5;n++)total.add(new Option(n+' 則',n));
+ total.value=config.total;
+ fillVideoSlots(config.total,config.videos);
+}
+$('mixTotal').onchange=()=>fillVideoSlots(Number($('mixTotal').value),Number($('mixVideos').value));
+$('mixForm').onsubmit=async event=>{
+ event.preventDefault();
+ const bot=state.bots.find(b=>b.digest_mix);
+ if(!bot)return;
+ const config={total:Number($('mixTotal').value),videos:Number($('mixVideos').value),
+               news_mode:$('newsMode').value,video_mode:$('videoMode').value};
+ const button=event.currentTarget.querySelector('button');
+ button.disabled=true;
+ try{
+  await post('/api/bot/'+bot.id+'/digest-mix',config);
+  bot.digest_mix=config;
+  notice('推播設定已儲存，從下一次手動搜尋或排程起生效。');
+ }catch(e){notice(e.message)}finally{button.disabled=false}
+};
 function renderPreference(id){
  renderDialogue(id);
  let p=state.preferences?.[id];let box=$('preferencePanel');if(!p){box.innerHTML='<p class="hint">建立 Bot 後可查看審核偏好。</p>';return}

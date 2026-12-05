@@ -60,6 +60,10 @@ prefs=client.get('/api/state',headers=headers).json['preferences']
 assert len(prefs['1']['dialogue']['selected'])==1 and 'dialogue' not in prefs['41']
 assert client.post(note,headers=headers,json={'action':'withdraw'}).status_code==200
 assert not client.get('/api/state',headers=headers).json['preferences']['1']['dialogue']['selected']
+mix={'total':3,'videos':2,'news_mode':'latest','video_mode':'popular'}
+assert client.post('/api/bot/1/digest-mix',headers=headers,json=mix).status_code==200
+bots=client.get('/api/state',headers=headers).json['bots']
+assert bots[0]['digest_mix']==mix and all('digest_mix' not in bot for bot in bots[1:])
 """
                 subprocess.run([sys.executable, '-c', code], env=env, cwd=ROOT, check=True)
                 leader = scheduler_lock(dsn)

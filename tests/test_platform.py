@@ -343,6 +343,49 @@ class Tests(unittest.TestCase):
   with app.db() as c: c.execute('SELECT 1')
   with self.assertRaises(Exception): c.execute('SELECT 1')
 
+ def test_digest_mix_configuration_and_delivery(self):
+  from unittest.mock import Mock
+  bid=self.post('/api/bot',{'name':'AI 應用與開發','direction':'AI'}).json['id']
+  other=self.post('/api/bot',{'name':'AI 應用與開發','direction':'AI'}).json['id']
+  with patch.object(app.dialogue,'PILOT_ID',bid):
+   def bots(): return {b['id']:b for b in self.client.get('/api/state',headers=self.h).json['bots']}
+   self.assertEqual(bots()[bid]['digest_mix'],app.digest_mix.DEFAULT)
+   self.assertNotIn('digest_mix',bots()[other])
+   config={'total':2,'videos':1,'news_mode':'latest','video_mode':'popular'}
+   self.assertEqual(self.post(f'/api/bot/{bid}/digest-mix',config).status_code,200)
+   self.assertEqual(self.post(f'/api/bot/{other}/digest-mix',config).status_code,404)
+   self.assertEqual(self.post(f'/api/bot/{bid}/digest-mix',{**config,'total':0}).status_code,400)
+   self.assertEqual(bots()[bid]['digest_mix'],config)
+   with app.db() as conn:
+    conn.execute('UPDATE bots SET review_auto=1,review_webhook=? WHERE id=?',('mock',bid))
+   urls=['https://youtu.be/abcdefghij0','https://youtu.be/abcdefghij1','https://example.com/news']
+   items=[{'url':u,'title':str(i),'text':'AI text','date':'2026-12-05','basis':'來源','views':i} for i,u in enumerate(urls)]
+   ai=Mock(ok=True)
+   ai.json.return_value={'output':[{'content':[{'type':'output_text','text':json.dumps({'items':[{'index':i,'summary':'summary','tags':[]} for i in range(3)]})}]}]}
+   real_get=app.get_setting
+   with patch.object(app,'get_setting',side_effect=lambda k:'test' if k=='openai_key' else real_get(k)),patch.object(app,'collect',return_value=(items,[])),patch.object(app.requests,'post',return_value=ai),patch.object(app,'send_review',return_value=(True,'mock')) as send:
+    result=self.post(f'/api/run/{bid}',{}).json['result']
+    self.assertIn('實際文章 1、YouTube 1',result)
+    self.assertEqual(send.call_count,2)
+   with app.db() as conn:
+    saved=[r[0] for r in conn.execute('SELECT url FROM items WHERE bot_id=?',(bid,))]
+   self.assertCountEqual(saved,urls[1:])
+
+ def test_digest_mix_youtube_search_and_stats(self):
+  def api(endpoint,params):
+   if endpoint=='search':
+    self.assertEqual(params['order'],'viewCount')
+    self.assertIn('publishedAfter',params)
+    return [{'id':{'videoId':'abcdefghijk'},'snippet':{'title':'Demo'}}]
+   self.assertEqual(params,{'part':'statistics','id':'abcdefghijk'})
+   return [{'id':'abcdefghijk','statistics':{'viewCount':'1234'}}]
+  bot={'direction':'tools','sources':'','_digest_mix':{**app.digest_mix.DEFAULT,'video_mode':'popular','videos':5}}
+  with patch.object(app,'youtube_api',side_effect=api),patch.object(app,'get_setting',return_value='test'),patch.object(app,'fetch') as fetch:
+   items,errors=app.collect(bot)
+   self.assertEqual(errors,[])
+   self.assertEqual(items[0]['views'],1234)
+   fetch.assert_not_called()
+
  def test_dialogue_search_and_selection_are_scoped(self):
   from unittest.mock import Mock
   name='測試｜AI 應用與開發'

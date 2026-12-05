@@ -16,7 +16,16 @@
   <div id="items"></div>
 </section>
 <section id="article-history"><div class="sectiontitle"><div><h2>文章歷史與分享</h2></div><label>選擇 Bot <select id="historyFilter" onchange="selectHistoryBot()"></select></label></div><div class="sharebox"><h3>分享最近核准的文章</h3><details><summary id="shareCount">查看分享清單</summary><ol id="sharePreview"></ol></details><div class="actions"><button onclick="copyApproved()">複製分享文字</button><button class="outline" onclick="sendApproved()">發送至已設定的 LINE 聊天室</button></div></div><div id="historyItems"></div></section>
-<section id="bots"><h2>Bot 與搜尋設定</h2><div id="botlist"></div><details id="botEditor"><summary>新增或編輯 Bot</summary><form id="botform"><h3 id="formtitle">新增 Bot</h3><input type="hidden" id="bid"><div class="grid"><label>Bot 名稱<input id="name" required placeholder="例如：AI 情報小幫手"></label><label>每天搜尋時間（伺服器所在時區）<input type="time" id="schedule"></label></div><label>想搜尋的方向<textarea id="direction" required placeholder="用自己的話描述，例如：關注 AI 應用與開發"></textarea></label><label>YouTube 搜尋關鍵字（可留空沿用搜尋方向）<input id="youtube_query" placeholder="例如：AI agent tutorial"></label><label>不希望出現的內容<textarea id="exclusions" placeholder="例如：排除投資建議；模糊內容標示供人工判斷"></textarea></label><label>指定新聞或影片來源（選填，每行一個）<textarea id="sources" placeholder="RSS 網址、YouTube 頻道 RSS、單支影片或文章網址"></textarea><small>新聞搜尋會依搜尋方向自動執行；指定來源可留空。可輸入 YouTube @帳號、channel/ID、影片網址或頻道 RSS。@帳號與影片查詢需要 YouTube API key。</small></label><h3>用 LINEBOT 接線站收件</h3>
+<section id="bots"><h2>Bot 與搜尋設定</h2><div id="botlist"></div>
+<details id="mixPanel" class="guide" hidden><summary>AI 應用與開發 · 熱門排序與推播比例</summary>
+<form id="mixForm">
+  <div class="grid"><label>文章排序<select id="newsMode"></select></label><label>YouTube 排序<select id="videoMode"></select></label></div>
+  <p class="hint">文章參考近 48 小時樣本的媒體報導數，Hacker News 文章可參考站內得分。影片參考觀看數，平衡與熱門模式會主動搜尋近七天發布的影片。平衡模式也考量相關性與發布時間。</p>
+  <div class="grid"><label>每批最多幾則<select id="mixTotal"></select></label><label>文章與 YouTube 分配<select id="mixVideos"></select></label></div>
+  <p class="hint">混合推播時，若某類候選不足，由另一類符合條件的內容補位。選擇純文章或純影片時，只推該類，可少於設定則數。</p>
+  <button>儲存推播設定</button>
+</form></details>
+<details id="botEditor"><summary>新增或編輯 Bot</summary><form id="botform"><h3 id="formtitle">新增 Bot</h3><input type="hidden" id="bid"><div class="grid"><label>Bot 名稱<input id="name" required placeholder="例如：AI 情報小幫手"></label><label>每天搜尋時間（伺服器所在時區）<input type="time" id="schedule"></label></div><label>想搜尋的方向<textarea id="direction" required placeholder="用自己的話描述，例如：關注 AI 應用與開發"></textarea></label><label>YouTube 搜尋關鍵字（可留空沿用搜尋方向）<input id="youtube_query" placeholder="例如：AI agent tutorial"></label><label>不希望出現的內容<textarea id="exclusions" placeholder="例如：排除投資建議；模糊內容標示供人工判斷"></textarea></label><label>指定新聞或影片來源（選填，每行一個）<textarea id="sources" placeholder="RSS 網址、YouTube 頻道 RSS、單支影片或文章網址"></textarea><small>新聞搜尋會依搜尋方向自動執行；指定來源可留空。可輸入 YouTube @帳號、channel/ID、影片網址或頻道 RSS。@帳號與影片查詢需要 YouTube API key。</small></label><h3>用 LINEBOT 接線站收件</h3>
 <label>接線站發送 Webhook<input type="password" id="review_webhook" autocomplete="new-password" placeholder="貼上這條串接的發送網址"><small id="hookHelp">收件對話由接線站配對。填入發送網址即可推送文字。</small></label>
 <label class="check"><input type="checkbox" id="review_flex_enabled"> 使用 Flex 卡片，在 LINE 按喜歡或不喜歡</label>
 <div id="feedbackOptions" hidden><label>此串接的回報金鑰<input type="password" id="review_feedback_key" autocomplete="new-password" placeholder="貼上接線站管理員提供的回報金鑰"><small id="feedbackHelp">請向接線站管理員取得這條串接的專用回報金鑰。</small></label></div>
