@@ -52,6 +52,14 @@ with app.db() as c:
     assert c.execute(stmt,(42,'test')).fetchone() is None
 assert client.post('/api/item/1',headers=headers,json={'status':'approved','summary':'審核'}).status_code==200
 assert client.get('/api/state',headers=headers).json['items'][0]['status']=='approved'
+with app.db() as c:
+    c.execute('INSERT INTO bots(id,name,direction) VALUES(1,?,?)',('測試｜AI 應用與開發','AI'))
+note='/api/preferences/1/dialogue/3436f21b-c58e-47c6-a841-602be4a25e9c'
+assert client.post(note,headers=headers,json={'scope':'ongoing','text':'操作示範'}).status_code==200
+prefs=client.get('/api/state',headers=headers).json['preferences']
+assert len(prefs['1']['dialogue']['selected'])==1 and 'dialogue' not in prefs['41']
+assert client.post(note,headers=headers,json={'action':'withdraw'}).status_code==200
+assert not client.get('/api/state',headers=headers).json['preferences']['1']['dialogue']['selected']
 """
                 subprocess.run([sys.executable, '-c', code], env=env, cwd=ROOT, check=True)
                 leader = scheduler_lock(dsn)

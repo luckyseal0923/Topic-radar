@@ -2,6 +2,17 @@
 <section id="review">
   <div class="sectiontitle"><div><h2>待審新聞 <span id="pendingCount" class="count"></span></h2></div><label>審稿 Bot<select id="filter" onchange="render()"></select></label></div>
   <div class="toolbar"><details class="preference"><summary>議題偏好與排序</summary><div id="preferencePanel"></div></details><button class="outline" onclick="refreshReviews()">更新審核狀態</button></div>
+  <details id="dialoguePanel" class="preference" hidden>
+    <summary>告訴雷達，下次想看什麼</summary>
+    <form id="dialogueForm">
+      <label>給這個 Bot 的搜尋偏好<textarea id="dialogueText" maxlength="400" required placeholder="可以補充想看的內容，也可以修正之前的說法。"></textarea></label>
+      <label>適用期間<select id="dialogueScope"><option value="ongoing">長期參考</option><option value="today">只限今天（臺灣時間）</option></select></label>
+      <button>記住這句話</button>
+    </form>
+    <p class="muted">下次執行時，選中的偏好會交給 OpenAI 規劃搜尋詞與挑選新聞。原本的關注方向和排除條件優先。</p>
+    <p id="dialogueStatus" class="muted" role="status"></p>
+    <details><summary>查看對話紀錄與下次參考內容</summary><ul id="dialogueHistory"></ul></details>
+  </details>
   <div id="items"></div>
 </section>
 <section id="article-history"><div class="sectiontitle"><div><h2>文章歷史與分享</h2></div><label>選擇 Bot <select id="historyFilter" onchange="selectHistoryBot()"></select></label></div><div class="sharebox"><h3>分享最近核准的文章</h3><details><summary id="shareCount">查看分享清單</summary><ol id="sharePreview"></ol></details><div class="actions"><button onclick="copyApproved()">複製分享文字</button><button class="outline" onclick="sendApproved()">發送至已設定的 LINE 聊天室</button></div></div><div id="historyItems"></div></section>

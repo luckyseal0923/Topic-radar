@@ -343,6 +343,55 @@ class Tests(unittest.TestCase):
   with app.db() as c: c.execute('SELECT 1')
   with self.assertRaises(Exception): c.execute('SELECT 1')
 
+ def test_dialogue_search_and_selection_are_scoped(self):
+  from unittest.mock import Mock
+  name='測試｜AI 應用與開發'
+  bid=self.post('/api/bot',{'name':name,'direction':'AI','exclusions':'投資'}).json['id']
+  other=self.post('/api/bot',{'name':name,'direction':'other'}).json['id']
+  message_id='3436f21b-c58e-47c6-a841-602be4a25e9c'
+  path=f'/api/preferences/{bid}/dialogue/{message_id}'
+  note={'scope':'ongoing','text':'多找有示範的開發工具'}
+  def state():
+   return self.client.get('/api/state',headers=self.h).json['preferences']
+  def response(value):
+   resp=Mock(ok=True)
+   resp.json.return_value={'output':[{'content':[{'type':'output_text','text':json.dumps(value)}]}]}
+   return resp
+  with patch.object(app.dialogue,'PILOT_ID',bid):
+   self.assertEqual(self.post(path,note).status_code,200)
+   self.assertEqual(self.post(path,note).status_code,200)
+   self.assertEqual(self.post(path,{**note,'text':'different'}).status_code,409)
+   self.assertEqual(self.post(f'/api/preferences/{other}/dialogue/{message_id}',note).status_code,404)
+   prefs=state()
+   self.assertNotIn('dialogue',prefs[str(other)])
+   self.assertEqual(len(prefs[str(bid)]['dialogue']['messages']),1)
+   raw={'title':'dev demo','url':'https://example.org/demo','text':'example','date':'today','basis':'excerpt'}
+   get_setting=app.get_setting
+   with patch.object(app,'get_setting',side_effect=lambda key:'test' if key=='openai_key' else get_setting(key)),patch.object(app,'collect',return_value=([raw],[])) as collect,patch.object(app.requests,'post',side_effect=[response({'query':'tool demo','reason':'examples'}),response({'items':[]})]) as api:
+    self.assertIn('完成',self.post(f'/api/run/{bid}',{}).json['result'])
+    self.assertEqual(collect.call_args.args[0]['_dialogue_query'],'tool demo')
+    for call in api.call_args_list:
+     prompt=json.loads(call.kwargs['json']['input'][1]['content'])
+     self.assertEqual(prompt['編輯對話（由舊到新）'],[note['text']])
+     self.assertIn('投資',prompt.values())
+   self.post(f'/api/preferences/{bid}',{'enabled':False})
+   self.assertEqual(state()[str(bid)]['dialogue']['selected'],[])
+   self.post(f'/api/preferences/{bid}',{'enabled':True})
+   self.assertEqual(self.post(path,{'action':'withdraw'}).status_code,200)
+   panel=state()[str(bid)]['dialogue']
+   self.assertEqual(panel['selected'],[])
+   self.assertEqual(panel['messages'][0]['text'],note['text'])
+
+ def test_dialogue_bounded_context_and_taipei_expiry(self):
+  def note(i,text,scope='ongoing'):
+   return {'id':str(i),'text':text,'scope':scope,'active':True,'created':f'2026-12-{i:02}T18:00:00+08:00'}
+  messages=[note(12,'昨天', 'today'),*[note(i,'other') for i in range(11,1,-1)],note(1,'操作示範')]
+  picked=app.dialogue.select_messages(messages,'操作示範','2026-12-13')
+  self.assertEqual(len(picked),8)
+  self.assertEqual(picked[0]['id'],'1')
+  self.assertEqual(picked[-1]['id'],'11')
+  self.assertEqual(app.dialogue.select_messages(messages[:1],'','2026-12-12'),messages[:1])
+
 if __name__=='__main__':
  result=unittest.main(exit=False,verbosity=2).result
  os.chdir(original); tmp.cleanup()

@@ -101,6 +101,7 @@ $('historyItems').innerHTML=reviewed.length?reviewed.map(renderCard).join(''):'<
 $('runs').innerHTML=state.runs.length?state.runs.map(r=>`<div class="run"><b>${esc(state.bots.find(b=>b.id===r.bot_id)?.name||'Bot')} · ${esc(r.started)}</b><div>${esc(r.result)}</div>${r.manual_query?`<div class="muted">人工順位延伸查詢：${esc(r.manual_query)}</div>`:''}${r.preference_query?`<div class="muted">延伸查詢：${esc(r.preference_query)} · ${esc(r.preference_reason)}</div>`:''}<div class="muted">輸入 ${r.input_tokens} / 輸出 ${r.output_tokens} tokens</div></div>`).join(''):'<p class="hint">尚無執行紀錄。</p>'}
 function selectHistoryBot(){$('filter').value=$('historyFilter').value;render()}
 function renderPreference(id){
+ renderDialogue(id);
  let p=state.preferences?.[id];let box=$('preferencePanel');if(!p){box.innerHTML='<p class="hint">建立 Bot 後可查看審核偏好。</p>';return}
  let latest=state.runs.find(r=>r.bot_id===id&&r.preference_query);
  let explanation=!p.enabled?'已停用自動參考；下次搜尋只依原本設定。':!p.enough?'審核回饋不足兩筆，下次以原本設定為主。':'下次選題會參考下列案例；至少兩筆核准時，另嘗試一組延伸搜尋。';
@@ -108,6 +109,56 @@ function renderPreference(id){
  let top=p.topics||[];let row=(t,i)=>`<li class="topic-row"><div><b>${i+1}. ${esc(t.tag)}</b><br>喜歡 ${t.approved} · 不想看 ${t.rejected} · 樣本 ${t.sample_count} · 喜好比例 ${t.like_percentage===null?'資料不足':t.like_percentage+'%'}<br><span class="muted">${esc(t.signal)}</span></div><div class="topic-controls"><button class="outline" aria-label="${esc(t.tag)} 上移" onclick="moveTopic(${id},${i},-1)" ${i===0?'disabled':''}>↑</button><button class="outline" aria-label="${esc(t.tag)} 下移" onclick="moveTopic(${id},${i},1)" ${i===top.length-1?'disabled':''}>↓</button></div></li>`;let topics=top.length?top.slice(0,5).map(row).join(''):'<li>尚無議題標籤。</li>';let more=top.length>5?`<details><summary>查看其餘 ${top.length-5} 個議題</summary><ul>${top.slice(5).map((t,i)=>row(t,i+5)).join('')}</ul></details>`:'';let missing=p.reviews.filter(x=>!x.tags.length&&!x.tag_source).length;
  box.innerHTML=`<div class="card"><h3>依審核結果調整</h3><p class="muted">全期間統計：喜好比例＝喜歡 ÷（喜歡＋不想看），並列出樣本數；待審不計。一篇有多個標籤時，每個標籤各計一次，因此排除一篇不代表討厭所有議題。以箭頭調整搜尋優先順序，歷史統計不會改變。少量樣本僅供參考。</p><ul>${topics}</ul>${more}<p class="muted">${missing} 筆已審核項目尚未回填標籤；舊資料若未保存來源內文，只能依保存的標題判斷，可能不準確。</p><button class="outline" onclick="backfillTags(${id},this)">為已審核舊資料回填標籤</button><p class="muted">${esc(explanation)} 全期間共 ${p.total_reviewed} 筆已審核；搜尋案例參考最近 ${p.count} 筆：核准 ${p.approved_count}、排除 ${p.rejected_count}。待審不算排除；個別排除不會變成永久禁題。原始關注與排除設定優先，仍保留一般搜尋。</p><details><summary>查看參考的案例（依候選建立順序，最多 20 筆）</summary><ul>${list}</ul></details>${latest?`<p class="muted">最近一次產生的延伸查詢：${esc(latest.preference_query)}<br>當時的規劃依據：${esc(latest.preference_reason||'未提供')}</p>`:''}<p class="muted">${p.manual_order?.length?'已儲存人工順位；下次優先參考前列議題。':'目前依資料量排列，尚未設定人工順位。'} 已設定順位時會多搜尋第一順位，並盡量保留不同或新議題；候選來源不足時無法保證比例。</p><label class="check"><input type="checkbox" id="prefEnabled" ${p.enabled?'checked':''}> 下次搜尋參考此 Bot 的審核結果</label><label>補充偏好（選填，最多 500 字）<textarea id="prefNotes" maxlength="500" placeholder="例如：更重視可以實際操作的工具；保留新議題">${esc(p.notes)}</textarea></label><button class="outline" onclick="savePreference(${id})">儲存偏好設定</button><p class="muted">這是搜尋與選題參考，並未訓練模型。原始設定及審核紀錄不會被改寫。規劃延伸查詢可能增加一次 OpenAI 呼叫與用量。</p></div>`;
 }
+function renderDialogue(id){
+ const preferences=state.preferences?.[id];
+ const dialogue=preferences?.dialogue;
+ $('dialoguePanel').hidden=!dialogue;
+ if(!dialogue)return;
+ const selected=new Set(dialogue.selected);
+ $('dialogueStatus').textContent=preferences.enabled
+  ? `下次搜尋與選稿會參考 ${selected.size} 則。最多帶入八則，先取最近四則，其餘依議題相關性補足。同一件事以較新的修正為準。`
+  : '已暫停參考。在「議題偏好與排序」啟用偏好後，下次搜尋才會使用這些紀錄。';
+ $('dialogueHistory').replaceChildren();
+ for(const message of dialogue.messages){
+  const li=document.createElement('li');
+  const expired=message.scope==='today' && message.created.slice(0,10)!==dialogue.today;
+  const status=!message.active?'已停止參考':expired?'已到期':selected.has(message.id)?'下次參考':'已保存';
+  const label=document.createElement('small');
+  label.textContent=`${message.created.slice(0,16).replace('T',' ')} · ${message.scope==='today'?'當日':'長期'} · ${status}`;
+  const body=document.createElement('p');
+  body.textContent=message.text;
+  li.append(label,body);
+  if(message.active && !expired){
+   const stop=document.createElement('button');
+   stop.className='outline';stop.textContent='停止參考';
+   stop.onclick=async()=>{
+    stop.disabled=true;
+    try{await post(`/api/preferences/${id}/dialogue/${message.id}`,{action:'withdraw'});await load()}
+    catch(e){stop.disabled=false;notice(e.message)}
+   };
+   li.append(stop);
+  }
+  $('dialogueHistory').append(li);
+ }
+ if(!dialogue.messages.length)$('dialogueHistory').textContent='尚未留下對話偏好。';
+}
+let pendingDialogue;
+$('dialogueForm').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const id=Number($('filter').value),text=$('dialogueText').value.trim(),scope=$('dialogueScope').value;
+ if(!text){$('dialogueText').focus();return}
+ const signature=JSON.stringify([id,text,scope]);
+ if(pendingDialogue?.signature!==signature)pendingDialogue={signature,id:crypto.randomUUID()};
+ const button=event.currentTarget.querySelector('button');
+ button.disabled=true;
+ try{
+  await post(`/api/preferences/${id}/dialogue/${pendingDialogue.id}`,{text,scope});
+  if($('dialogueText').value.trim()===text)$('dialogueText').value='';
+  pendingDialogue=null;
+  await load();
+  notice('搜尋偏好已儲存，可展開對話紀錄查看。');
+ }catch(e){notice(e.message)}finally{button.disabled=false}
+});
 async function moveTopic(id,index,delta){let topics=state.preferences?.[id]?.topics||[];let order=topics.map(t=>t.tag);let next=index+delta;if(next<0||next>=order.length)return;[order[index],order[next]]=[order[next],order[index]];try{await post('/api/preferences/'+id+'/order',{order});await load();notice('議題順位已儲存；統計次數與比例不變。')}catch(e){notice(e.message)}}
 async function saveTags(id){let tags=$('tags-'+id).value.split(/[,，、]/).map(x=>x.trim()).filter(Boolean);try{await post('/api/item/'+id+'/tags',{tags});await load();notice('議題標籤已儲存。')}catch(e){notice(e.message)}}
 async function backfillTags(id,el){el.disabled=true;el.textContent='回填中…';try{let r=await post('/api/preferences/'+id+'/backfill');await load();notice(r.result)}catch(e){notice(e.message)}finally{el.disabled=false}}
